@@ -22,8 +22,9 @@ class TransformerEncoder(nn.Module):
     
 
 class TransformerClassifier(nn.Module):
-    def __init__(self, vocab_size, config):
+    def __init__(self, vocab_size, config, pad_idx=0):
         super().__init__()
+        self.pad_idx = pad_idx
         self.embedding = nn.Embedding(vocab_size, config["d_model"])
         self.pe = PositionalEncoding(config["d_model"], config["max_len"])
         norm_type = NormType.LAYER_NORM if not config["use_dyt"] else NormType.DYT
@@ -35,9 +36,13 @@ class TransformerClassifier(nn.Module):
         # x shape: (batch_size, seq_len)
         if x.dim() != 2:
             raise ValueError(f"Expected input of shape (batch_size, seq_len), got {x.shape}")
-        
-        x = self.embedding(x)  # (batch_size, seq_len, d_model)
-        x = self.pe(x)         # Add positional encoding
-        x = self.encoder(x)    # Apply transformer layers
+
+        # Key-padding mask: True for real tokens, False for padding.
+        # Shape (batch_size, 1, 1, seq_len) broadcasts over heads and query positions.
+        mask = (x != self.pad_idx).unsqueeze(1).unsqueeze(2)
+
+        x = self.embedding(x)      # (batch_size, seq_len, d_model)
+        x = self.pe(x)             # Add positional encoding
+        x = self.encoder(x, mask)  # Apply transformer layers with padding masked out
         return self.classifier(x[:, 0])  # Use first token for classification
 

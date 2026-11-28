@@ -1,52 +1,38 @@
 # Transformer Encoder with Dynamic Tanh Normalization
 
-A PyTorch implementation of a Transformer encoder comparing standard Layer Normalization with Dynamic Tanh (DyT) normalization, as introduced in "Transformers without Normalization" by Meta AI Research.
+A PyTorch implementation of a Transformer encoder comparing standard Layer Normalization with Dynamic Tanh (DyT) normalization, as introduced in "Transformers without Normalization" by Zhu et al.
 
 ## Features
 
 - **Multi-Head Attention**: Parallel attention heads for capturing different types of relationships
+- **Padding Masking**: Padding tokens are masked out of attention scores everywhere
 - **Position-wise Feed Forward Networks**: Two-layer fully connected networks with ReLU activation
 - **Flexible Normalization**: Support for both Layer Normalization and Dynamic Tanh (DyT) normalization
 - **Positional Encoding**: Sinusoidal positional embeddings for sequence understanding
-- **Residual Connections**: Skip connections with dropout for stable training
+- **Residual Connections**: Post-norm skip connections with dropout
+- **Reproducible Training**: Seeded init, data splitting, shuffling and dropout; per-epoch CSV logs
 
-## Performance Results
+## Experimental Protocol
 
-### AG News Classification Task
+Fair LayerNorm-vs-DyT comparisons require a clean protocol, so this repo follows:
 
-**Layer Normalization Results:**
-```
-Epoch 1/5 | Train Acc: 60.83% | Val Acc: 79.04%
-Epoch 2/5 | Train Acc: 82.86% | Val Acc: 84.39%
-Epoch 3/5 | Train Acc: 86.56% | Val Acc: 86.08%
-Epoch 4/5 | Train Acc: 88.31% | Val Acc: 87.75%
-Epoch 5/5 | Train Acc: 89.58% | Val Acc: 87.70%
-```
+1. **Split**: the AG News training set is split into a training subset and a held-out validation set with a seeded `random_split`. The official AG News test set is never used during training — it is evaluated exactly once, after training completes.
+2. **Vocabulary**: built from the training subset only; no validation or test text leaks into it.
+3. **Padding**: sequences are padded to `max_len` and attention to padding tokens is masked out.
+4. **Seeds**: model init, data shuffling and dropout are seeded via `--seed`. Run each variant under multiple seeds and report mean ± std — a single-seed difference is not evidence of anything.
+5. **Logging**: per-epoch train/validation metrics are written to `results/<norm>_seed<seed>.csv`; test accuracy is printed and logged once at the end.
 
-**Dynamic Tanh (DyT) Normalization Results:**
-```
-Epoch 1/5 | Train Acc: 81.28% | Val Acc: 89.18%
-Epoch 2/5 | Train Acc: 90.75% | Val Acc: 90.88%
-Epoch 3/5 | Train Acc: 93.12% | Val Acc: 90.89%
-Epoch 4/5 | Train Acc: 94.50% | Val Acc: 91.58%
-Epoch 5/5 | Train Acc: 95.43% | Val Acc: 91.45%
-```
+> **Note on earlier results:** an earlier version of this README reported +3.75% and +10.14% "validation accuracy" gains for DyT. Those numbers were produced by a flawed protocol — the official test set was used as per-epoch validation, padding was unmasked, and the runs were unseeded — so they should not be cited. Re-run the comparison with the current protocol before drawing conclusions.
 
-### Comparison Summary
+## What to Expect
 
-| Metric | Layer Norm | DyT Norm | Improvement |
-|--------|------------|----------|-------------|
-| Final Val Acc | 87.70% | **91.45%** | **+3.75%** |
-| Final Train Acc | 89.58% | 95.43% | +5.85% |
-| Epoch 1 Val Acc | 79.04% | **89.18%** | **+10.14%** |
-
-**Key Findings:** DyT normalization achieves dramatically superior performance with **3.75% validation accuracy improvement** and exceptional early convergence, validating the Meta AI findings on text classification tasks.
+The DyT paper's central claim is that DyT **matches** the performance of LayerNorm, not that it outperforms it. Under a clean protocol on AG News you should expect the two variants to land within seed variance of each other; small gaps in either direction are noise unless they survive multiple seeds and a significance test.
 
 ## Dynamic Tanh (DyT) Normalization
 
 ### Background
 
-Based on Meta AI's groundbreaking work "Transformers without Normalization" [1], Dynamic Tanh (DyT) serves as a drop-in replacement for normalization layers. The technique is inspired by the observation that layer normalization often produces tanh-like, S-shaped input-output mappings.
+Based on "Transformers without Normalization" [1], Dynamic Tanh (DyT) replaces normalization layers with a learnable element-wise transform: `DyT(x) = tanh(αx) ⊙ weight + bias`. It is inspired by the observation that LayerNorm often produces tanh-like, S-shaped input-output mappings.
 
 ### Implementation
 
@@ -57,77 +43,82 @@ class DyT(nn.Module):
         self.alpha = nn.Parameter(torch.ones(1) * alpha_init_value)
         self.weight = nn.Parameter(torch.ones(num_features))
         self.bias = nn.Parameter(torch.zeros(num_features))
-    
+
     def forward(self, x):
         x = torch.tanh(self.alpha * x)  # DyT(x) = tanh(α * x)
         return x * self.weight + self.bias
 ```
 
-### Advantages over Layer Normalization
+### Properties
 
-- **Dramatic Performance Gain**: +3.75% validation accuracy improvement
-- **Exceptional Early Convergence**: 89.18% vs 79.04% in epoch 1 (+10.14%)
-- **Simplicity**: Element-wise operation without mean/variance computation
-- **Bounded Outputs**: Tanh activation ensures stable gradients
-- **Parameter Efficiency**: Learnable α parameter controls saturation
-- **No Hyperparameter Tuning**: Works as drop-in replacement
+- **Simplicity**: element-wise operation, no mean/variance computation
+- **Learnable α**: controls the saturation range
+- **Drop-in replacement**: swaps for LayerNorm without architectural changes
 
 ## Project Structure
 
 ```
 transformer-encoder/
+├── main.py                    # Training entry point (CLI)
+├── config.py                  # Model and training configuration
 ├── models/
-│   ├── attention.py        # Multi-head attention implementation
-│   ├── encoder.py          # Transformer encoder and classifier
-│   ├── encoder_layer.py    # Individual encoder layer
-│   └── feedforward.py      # Position-wise feed forward network
+│   ├── attention.py           # Multi-head attention implementation
+│   ├── encoder.py             # Transformer encoder and classifier
+│   ├── encoder_layer.py       # Individual encoder layer
+│   └── feedforward.py         # Position-wise feed forward network
 ├── utils/
-│   ├── DyT.py             # Dynamic Tanh normalization
-│   ├── residual.py        # Residual connections
+│   ├── DyT.py                 # Dynamic Tanh normalization
+│   ├── residual.py            # Residual connections
 │   ├── postional_encoding.py  # Positional encoding
-│   └── data.py            # Data processing utilities
-└── train/
-    └── trainer.py         # Training loop and evaluation
+│   └── data.py                # Data loading, splitting and padding
+├── train/
+│   └── trainer.py             # Training loop and evaluation
+└── tests/                     # Unit tests (python -m unittest discover tests)
 ```
 
 ## Usage
 
-```python
-from train.trainer import train_model
-
+```bash
 # Layer Normalization baseline
-config = {
-    "d_model": 256, "num_heads": 8, "num_layers": 6,
-    "d_ff": 1024, "dropout": 0.1, "max_len": 128,
-    "num_classes": 4, "use_dyt": False
-}
-train_model(config)
+python main.py --use-layernorm --seed 0
 
-# DyT Normalization (Meta AI technique - Superior Performance)
-config["use_dyt"] = True
-train_model(config)
+# DyT normalization
+python main.py --use-dyt --seed 0
+
+# Override the epoch count from config.py
+python main.py --use-dyt --seed 1 --epochs 3
 ```
+
+Model and training hyperparameters live in `config.py`. For a multi-seed comparison:
+
+```bash
+for seed in 0 1 2 3 4; do
+  python main.py --use-layernorm --seed $seed
+  python main.py --use-dyt --seed $seed
+done
+```
+
+then report the mean and standard deviation of the final test accuracies per variant.
 
 ## Requirements
 
 ```bash
-pip install torch torchtext
+pip install "torch>=2.0,<2.4" "torchtext>=0.15,<0.19"
 ```
 
-## Research Impact
+Note: `torchtext` is archived and no longer developed (last release 0.18.0, paired with torch 2.3), so keep the two versions matched. The `AG_NEWS` dataset is downloaded automatically on first use.
 
-This implementation provides compelling validation of Meta AI's findings that **Transformers can achieve dramatically superior performance without traditional normalization layers** when using Dynamic Tanh (DyT). Our results on AG News classification demonstrate:
+## Tests
 
-1. **Outstanding Improvement**: DyT achieves **91.45% vs 87.70%** validation accuracy (+3.75%)
-2. **Exceptional Early Convergence**: **89.18% vs 79.04%** in epoch 1 (+10.14%)
-3. **Stable Training**: No hyperparameter tuning required for superior results
-4. **Practical Superiority**: Clear evidence that DyT is a better choice than Layer Norm
+```bash
+python -m unittest discover tests
+```
 
-These findings provide strong empirical support for the revolutionary claim that normalization layers may not be indispensable in modern neural networks, and in fact, DyT can significantly outperform them.
+The suite covers numerical parity with `torch.nn.MultiheadAttention`, padding-masking invariance (at both the attention and classifier level), the DyT reference formula, positional encoding behavior, data label shifting/padding/OOV handling, and trainer metrics.
 
 ## References
 
-[1] Zhu, J., Chen, X., He, K., LeCun, Y., & Liu, Z. "Transformers without Normalization." Meta AI Research.
+[1] Zhu, J., Chen, X., He, K., LeCun, Y., & Liu, Z. "Transformers without Normalization." CVPR 2025. arXiv:2503.10622.
 
 [2] Ba, J. L., Kiros, J. R., & Hinton, G. E. (2016). Layer normalization. arXiv preprint arXiv:1607.06450.
 
@@ -135,14 +126,15 @@ These findings provide strong empirical support for the revolutionary claim that
 
 ## Citation
 
-If you use this implementation in your research, please cite both the original Meta AI work and this implementation:
+If you use this implementation in your research, please cite both the original paper and this implementation:
 
 ```bibtex
-@article{zhu2024transformers,
+@inproceedings{zhu2025transformers,
   title={Transformers without Normalization},
   author={Zhu, Jiachen and Chen, Xinlei and He, Kaiming and LeCun, Yann and Liu, Zhuang},
-  journal={Meta AI Research},
-  year={2024}
+  booktitle={Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR)},
+  year={2025},
+  note={arXiv:2503.10622}
 }
 
 @misc{transformer_dyt_implementation,
@@ -152,4 +144,3 @@ If you use this implementation in your research, please cite both the original M
   url={https://github.com/kyeremehS/transformer-encoder}
 }
 ```
-

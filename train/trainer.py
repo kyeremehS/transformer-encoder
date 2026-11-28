@@ -1,13 +1,13 @@
-import torch.optim as optim
-import torch.nn.functional as F
 import torch
+
 
 def train(model, dataloader, optimizer, criterion, device):
     model.train()
-    total_loss = 0
+    total_loss = 0.0
     correct = 0
+    n_samples = 0
 
-    for inputs, labels in dataloader:  # Fixed: inputs first, then labels
+    for inputs, labels in dataloader:  # inputs first, then labels
         inputs, labels = inputs.to(device), labels.to(device)
         optimizer.zero_grad()
         outputs = model(inputs)
@@ -15,28 +15,31 @@ def train(model, dataloader, optimizer, criterion, device):
         loss.backward()
         optimizer.step()
 
-        total_loss += loss.item()
+        batch_size = labels.size(0)
+        total_loss += loss.item() * batch_size  # weight by batch size for a per-sample average
         correct += (outputs.argmax(1) == labels).sum().item()
+        n_samples += batch_size
 
-    accuracy = correct / len(dataloader.dataset)
-    return total_loss / len(dataloader), accuracy
+    accuracy = correct / n_samples
+    return total_loss / n_samples, accuracy
+
 
 def evaluate(model, dataloader, criterion, device):
     model.eval()
-    total_loss = 0
+    total_loss = 0.0
     correct = 0
+    n_samples = 0
 
     with torch.no_grad():
-        for inputs, labels in dataloader:  # Fixed: inputs first, then labels
+        for inputs, labels in dataloader:  # inputs first, then labels
             inputs, labels = inputs.to(device), labels.to(device)
             outputs = model(inputs)
             loss = criterion(outputs, labels)
 
-            total_loss += loss.item()
+            batch_size = labels.size(0)
+            total_loss += loss.item() * batch_size
             correct += (outputs.argmax(1) == labels).sum().item()
+            n_samples += batch_size
 
-    accuracy = correct / len(dataloader.dataset)
-    return total_loss / len(dataloader), accuracy
-
-
-
+    accuracy = correct / n_samples
+    return total_loss / n_samples, accuracy
