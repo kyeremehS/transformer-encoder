@@ -22,10 +22,22 @@ def parse_args():
     parser = argparse.ArgumentParser(description="Train the AG News Transformer classifier")
     parser.add_argument("--seed", type=int, default=0, help="Seed for init, shuffling and dropout")
     norm = parser.add_mutually_exclusive_group()
-    norm.add_argument("--use-dyt", dest="use_dyt", action="store_true", help="Use Dynamic Tanh normalization")
-    norm.add_argument("--use-layernorm", dest="use_dyt", action="store_false", help="Use Layer Normalization")
+    # default=None: without an explicit flag, config.py's use_dyt decides
+    norm.add_argument("--use-dyt", dest="use_dyt", action="store_true", default=None,
+                      help="Use Dynamic Tanh normalization (overrides config.py)")
+    norm.add_argument("--use-layernorm", dest="use_dyt", action="store_false",
+                      help="Use Layer Normalization (overrides config.py)")
     parser.add_argument("--epochs", type=int, default=None, help="Override the epoch count from config.py")
     return parser.parse_args()
+
+
+def resolve_config(config, args):
+    resolved = dict(config)  # CLI flags override config.py only when explicitly supplied
+    if args.use_dyt is not None:
+        resolved["use_dyt"] = args.use_dyt
+    if args.epochs is not None:
+        resolved["epochs"] = args.epochs
+    return resolved
 
 
 def run(config, args):
@@ -63,8 +75,4 @@ def run(config, args):
 
 if __name__ == "__main__":
     args = parse_args()
-    if args.use_dyt is not None:
-        config["use_dyt"] = args.use_dyt
-    if args.epochs is not None:
-        config["epochs"] = args.epochs
-    run(config, args)
+    run(resolve_config(config, args), args)

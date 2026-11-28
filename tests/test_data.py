@@ -5,7 +5,9 @@ import torch
 try:
     from utils.data import build_vocab, make_collate
     HAS_TORCHTEXT = True
-except Exception:
+except ModuleNotFoundError as error:
+    if error.name != "torchtext":
+        raise  # a genuine import error in utils/data.py must not be silently skipped
     HAS_TORCHTEXT = False
 
 
