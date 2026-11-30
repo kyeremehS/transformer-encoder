@@ -22,8 +22,6 @@ Fair LayerNorm-vs-DyT comparisons require a clean protocol, so this repo follows
 4. **Seeds**: model init, data shuffling and dropout are seeded via `--seed`. Run each variant under multiple seeds and report mean ± std — a single-seed difference is not evidence of anything.
 5. **Logging**: per-epoch train/validation metrics are written to `results/<norm>_seed<seed>.csv`; test accuracy is printed and logged once at the end.
 
-> **Note on earlier results:** an earlier version of this README reported +3.75% and +10.14% "validation accuracy" gains for DyT. Those numbers were produced by a flawed protocol — the official test set was used as per-epoch validation, padding was unmasked, and the runs were unseeded — so they should not be cited. The comparison has since been re-run under the current protocol; see Results below.
-
 ## Results
 
 Both variants were trained under the protocol above with the configuration in `config.py`, over five identical seeds (identical data splits, shuffle order and initialization; only the normalization type differs). Test accuracy was evaluated exactly once per run:
@@ -34,8 +32,6 @@ Both variants were trained under the protocol above with the configuration in `c
 | DyT | 90.59, 91.08, 91.68, 91.07, 91.21 | **91.13% ± 0.39** |
 
 **Finding:** paired by seed, DyT is +0.13% on average (paired t = 1.46, df = 4 — not significant). The two normalizations perform **comparably** on AG News, consistent with the DyT paper's own claim of parity rather than superiority. DyT shows somewhat higher seed-to-seed variance (±0.39 vs ±0.21), holding both the best and the worst single seeds.
-
-The earlier "+3.75%" claim is thereby retracted as a protocol artifact: the LayerNorm baseline alone reaches 91.0% test accuracy once padding is masked, the test set is held out, and runs are seeded — leaving nothing for DyT to "dramatically" improve on.
 
 ## Dynamic Tanh (DyT) Normalization
 
